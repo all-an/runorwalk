@@ -123,6 +123,18 @@
         android:layout_weight="1" />
 
     <Button
+        android:id="@+id/continueButton"
+        android:layout_width="match_parent"
+        android:layout_height="72dp"
+        android:layout_marginBottom="8dp"
+        android:backgroundTint="#4CAF50"
+        android:text="@string/continue_workout"
+        android:textColor="#111111"
+        android:textSize="22sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <Button
         android:id="@+id/toggleButton"
         android:layout_width="match_parent"
         android:layout_height="80dp"
@@ -130,9 +142,9 @@
         android:textSize="24sp" />
 
     <Button
-        android:id="@+id/settingsButton"
+        android:id="@+id/menuButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="@string/settings" />
+        android:text="@string/menu" />
 </LinearLayout>

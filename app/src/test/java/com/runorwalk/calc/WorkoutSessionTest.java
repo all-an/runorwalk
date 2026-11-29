@@ -80,6 +80,72 @@ public class WorkoutSessionTest {
     }
 
     @Test
+    public void serializeRoundTripKeepsStateAndKeepsTracking() {
+        WorkoutSession s = new WorkoutSession(ZoneTwo.DEFAULT, 1000);
+        s.onPoint(point(0, 0, 5));
+        double meters = 0;
+        for (int t = 1; t <= 12; t++) {
+            meters += 2.5;
+            s.onPoint(point(t, meters, 5));
+        }
+        WorkoutSession copy = WorkoutSession.deserialize(s.serialize(), ZoneTwo.DEFAULT);
+        assertEquals(s.distanceMeters(), copy.distanceMeters(), 1e-9);
+        assertEquals(s.zoneTwoMs(), copy.zoneTwoMs());
+        assertEquals(s.zoneTwoMeters(), copy.zoneTwoMeters(), 1e-9);
+        assertEquals(s.currentPaceSecPerKm(), copy.currentPaceSecPerKm(), 1e-9);
+        assertEquals(s.elapsedMs(20_000), copy.elapsedMs(20_000));
+        assertTrue(copy.hasFix());
+        meters += 5.0;
+        assertTrue(copy.onPoint(point(14, meters, 5)));
+        assertTrue(copy.distanceMeters() > s.distanceMeters());
+    }
+
+    @Test
+    public void serializeEmptySessionRoundTrips() {
+        WorkoutSession copy = WorkoutSession.deserialize(
+                new WorkoutSession(ZoneTwo.DEFAULT, 5).serialize(), ZoneTwo.DEFAULT);
+        assertFalse(copy.hasFix());
+        assertEquals(0.0, copy.distanceMeters(), 0.0);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void deserializeRejectsGarbage() {
+        WorkoutSession.deserialize("garbage", ZoneTwo.DEFAULT);
+    }
+
+    @Test
+    public void pauseAndResumeExcludePausedDurationAndResetAnchor() {
+        WorkoutSession s = new WorkoutSession(ZoneTwo.DEFAULT, 1_000);
+        s.onPoint(point(1, 0, 5));
+        s.onPoint(point(11, 25, 5)); // 10s, 25m
+        assertEquals(10_000, s.elapsedMs(11_000));
+
+        s.pause(11_000);
+        assertTrue(s.isPaused());
+        assertEquals(10_000, s.elapsedMs(60_000)); // paused time not counted
+
+        s.resume(60_000);
+        assertFalse(s.isPaused());
+        assertEquals(10_000, s.elapsedMs(60_000));
+        assertEquals(15_000, s.elapsedMs(65_000));
+
+        // First fix after resume is a fresh anchor (does not add distance moved while paused)
+        assertTrue(s.onPoint(point(66, 200, 5)));
+        assertEquals(25.0, s.distanceMeters(), 0.5);
+
+        // Next fix adds only the new movement
+        assertTrue(s.onPoint(point(76, 230, 5)));
+        assertEquals(55.0, s.distanceMeters(), 0.5);
+
+        // Serializes and restores paused state cleanly
+        s.pause(76_000);
+        WorkoutSession restored = WorkoutSession.deserialize(s.serialize(), ZoneTwo.DEFAULT);
+        assertTrue(restored.isPaused());
+        assertEquals(26_000, restored.elapsedMs(200_000));
+        assertEquals(55.0, restored.distanceMeters(), 0.5);
+    }
+
+    @Test
     public void unknownPaceBeforeMovement() {
         WorkoutSession s = new WorkoutSession(ZoneTwo.DEFAULT, 0);
         assertTrue(Double.isNaN(s.currentPaceSecPerKm()));

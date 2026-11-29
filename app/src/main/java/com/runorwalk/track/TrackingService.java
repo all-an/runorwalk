@@ -11,54 +11,109 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.IBinder;
+import android.os.PowerManager;
 
 import com.runorwalk.R;
 import com.runorwalk.calc.TrackPoint;
 import com.runorwalk.calc.WorkoutSession;
+import com.runorwalk.calc.ZoneTwo;
 import com.runorwalk.ui.MainActivity;
 import com.runorwalk.ui.ZoneSettings;
 
-/** Foreground service that keeps GPS running while the screen is off. */
+/**
+ * Foreground service that keeps GPS running while the screen is off. The workout is saved on every
+ * accepted fix (both active state and last-5 history) and the service is sticky.
+ */
 public final class TrackingService extends Service {
     public static final String ACTION_START = "com.runorwalk.START";
+    public static final String ACTION_RESUME = "com.runorwalk.RESUME";
+    public static final String ACTION_CONTINUE = "com.runorwalk.CONTINUE";
     public static final String ACTION_STOP = "com.runorwalk.STOP";
+    public static final String EXTRA_SESSION_STATE = "session_state";
     private static final String CHANNEL_ID = "tracking";
     private static final int NOTIFICATION_ID = 1;
 
     private LocationManager locationManager;
+    private PowerManager.WakeLock wakeLock;
     private final LocationListener listener = this::onLocation;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(action)) {
             stopTracking();
             return START_NOT_STICKY;
         }
-        startTracking();
-        return START_NOT_STICKY;
+        if (!startTracking(action, intent)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        return START_STICKY;
     }
 
     @SuppressWarnings("MissingPermission")
-    private void startTracking() {
-        if (SessionHolder.isRunning()) {
-            return;
-        }
+    private boolean startTracking(String action, Intent intent) {
         startForeground(NOTIFICATION_ID, buildNotification(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
-        SessionHolder.start(new WorkoutSession(ZoneSettings.load(this), System.currentTimeMillis()));
+        if (SessionHolder.isRunning()) {
+            return true;
+        }
+        WorkoutSession session = resolveSession(action, intent);
+        if (session == null) {
+            return false;
+        }
+        SessionHolder.start(session);
+        SessionStore.save(this, session);
+        SessionStore.saveToHistory(this, session);
+        acquireWakeLock();
         locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
         try {
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener);
         } catch (SecurityException e) {
             stopTracking();
+            return false;
         }
+        return true;
+    }
+
+    private WorkoutSession resolveSession(String action, Intent intent) {
+        ZoneTwo zone = ZoneSettings.load(this);
+        long now = System.currentTimeMillis();
+        if (ACTION_START.equals(action)) {
+            SessionStore.clear(this);
+            return new WorkoutSession(zone, now);
+        }
+        if (ACTION_CONTINUE.equals(action)) {
+            String extra = intent != null ? intent.getStringExtra(EXTRA_SESSION_STATE) : null;
+            WorkoutSession session = extra != null
+                    ? WorkoutSession.deserialize(extra, zone)
+                    : SessionHolder.session();
+            if (session == null) {
+                session = SessionStore.load(this, zone);
+            }
+            if (session == null) {
+                return null;
+            }
+            if (session.isPaused()) {
+                session.resume(now);
+            }
+            return session;
+        }
+        // ACTION_RESUME or system restart (null intent)
+        WorkoutSession active = SessionStore.load(this, zone);
+        if (active != null && active.isPaused()) {
+            active.resume(now);
+        }
+        return active;
     }
 
     private void onLocation(Location location) {
         WorkoutSession session = SessionHolder.session();
-        if (session != null && SessionHolder.isRunning()) {
-            session.onPoint(new TrackPoint(System.currentTimeMillis(),
-                    location.getLatitude(), location.getLongitude(), location.getAccuracy()));
+        if (session != null && SessionHolder.isRunning()
+                && session.onPoint(new TrackPoint(System.currentTimeMillis(),
+                        location.getLatitude(), location.getLongitude(), location.getAccuracy()))) {
+            SessionStore.save(this, session);
+            SessionStore.saveToHistory(this, session);
         }
     }
 
@@ -66,9 +121,29 @@ public final class TrackingService extends Service {
         if (locationManager != null) {
             locationManager.removeUpdates(listener);
         }
+        releaseWakeLock();
+        WorkoutSession session = SessionHolder.session();
+        if (session != null) {
+            session.pause(System.currentTimeMillis());
+            SessionStore.saveToHistory(this, session);
+        }
+        SessionStore.clear(this);
         SessionHolder.stop();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
+    }
+
+    private void acquireWakeLock() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "runorwalk:tracking");
+        wakeLock.acquire(6 * 60 * 60 * 1000L);
+    }
+
+    private void releaseWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) {
+            wakeLock.release();
+        }
+        wakeLock = null;
     }
 
     private Notification buildNotification() {
@@ -78,11 +153,12 @@ public final class TrackingService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(getString(R.string.notification_text))
                 .setContentIntent(open)
                 .setOngoing(true)
+                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .build();
     }
 
@@ -91,6 +167,7 @@ public final class TrackingService extends Service {
         if (locationManager != null) {
             locationManager.removeUpdates(listener);
         }
+        releaseWakeLock();
         super.onDestroy();
     }
 

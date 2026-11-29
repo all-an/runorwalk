@@ -3,7 +3,15 @@
     <string name="app_name">runorwalk</string>
     <string name="start">START</string>
     <string name="stop">STOP</string>
+    <string name="continue_workout">CONTINUE</string>
+    <string name="menu">Menu</string>
     <string name="settings">Z2 pace</string>
+    <string name="memory">Memory</string>
+    <string name="back">Back</string>
+    <string name="menu_title">Menu</string>
+    <string name="memory_title">Memory (last 5)</string>
+    <string name="memory_empty">No saved exercises yet. Start a workout and it will appear here.</string>
+    <string name="memory_continue">Continue</string>
     <string name="unit_km">km</string>
     <string name="label_time">TIME</string>
     <string name="label_pace">PACE /km</string>
@@ -14,7 +22,7 @@
     <string name="status_waiting_gps">Waiting for GPS…</string>
     <string name="status_weak_gps">Weak GPS (%1$d m) - go outside, open sky</string>
     <string name="status_tracking">Tracking</string>
-    <string name="status_finished">Finished</string>
+    <string name="status_paused">Paused - tap CONTINUE or START</string>
     <string name="status_permission">Location permission is required</string>
     <string name="notification_channel">Workout tracking</string>
     <string name="notification_text">Tracking your workout</string>
@@ -25,4 +33,3 @@
     <string name="save">SAVE</string>
     <string name="saved">Saved</string>
 </resources>
-

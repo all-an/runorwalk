@@ -4,10 +4,14 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
 
@@ -15,6 +19,7 @@ import com.runorwalk.R;
 import com.runorwalk.calc.PaceFormat;
 import com.runorwalk.calc.WorkoutSession;
 import com.runorwalk.track.SessionHolder;
+import com.runorwalk.track.SessionStore;
 import com.runorwalk.track.TrackingService;
 
 /** Single screen: distance, time, pace and Zone 2 amount. No map. */
@@ -31,7 +36,9 @@ public final class MainActivity extends Activity {
     private TextView avgPaceView;
     private TextView zoneView;
     private TextView statusView;
+    private Button continueButton;
     private Button toggleButton;
+    private String pendingAction;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,15 +50,23 @@ public final class MainActivity extends Activity {
         avgPaceView = findViewById(R.id.avgPace);
         zoneView = findViewById(R.id.zoneTwo);
         statusView = findViewById(R.id.status);
+        continueButton = findViewById(R.id.continueButton);
         toggleButton = findViewById(R.id.toggleButton);
+
+        continueButton.setOnClickListener(v -> onContinue());
         toggleButton.setOnClickListener(v -> onToggle());
-        findViewById(R.id.settingsButton)
-                .setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        findViewById(R.id.menuButton)
+                .setOnClickListener(v -> startActivity(new Intent(this, MenuActivity.class)));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        // The process may have been killed mid-workout: resume from the saved active state.
+        if (!SessionHolder.isRunning() && SessionStore.exists(this) && hasLocationPermission()) {
+            startForegroundService(serviceIntent(TrackingService.ACTION_RESUME));
+            handler.postDelayed(this::refresh, 300);
+        }
         refresh();
     }
 
@@ -64,17 +79,40 @@ public final class MainActivity extends Activity {
     private void onToggle() {
         if (SessionHolder.isRunning()) {
             startService(serviceIntent(TrackingService.ACTION_STOP));
-            refresh();
-        } else if (hasLocationPermission()) {
-            startTracking();
+            handler.postDelayed(this::refresh, 100);
         } else {
+            launchWithPermission(TrackingService.ACTION_START);
+        }
+    }
+
+    private void onContinue() {
+        if (!SessionHolder.isRunning() && SessionHolder.session() != null) {
+            launchWithPermission(TrackingService.ACTION_CONTINUE);
+        }
+    }
+
+    private void launchWithPermission(String action) {
+        if (hasLocationPermission()) {
+            startTracking(action);
+        } else {
+            pendingAction = action;
             requestPermissions(permissionsNeeded(), REQUEST_PERMISSIONS);
         }
     }
 
-    private void startTracking() {
-        startForegroundService(serviceIntent(TrackingService.ACTION_START));
+    private void startTracking(String action) {
+        startForegroundService(serviceIntent(action));
         handler.postDelayed(this::refresh, 200);
+        requestBatteryExemption();
+    }
+
+    /** Asks once per start for exemption from battery optimization so the system doesn't kill tracking. */
+    private void requestBatteryExemption() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        }
     }
 
     private Intent serviceIntent(String action) {
@@ -95,8 +133,11 @@ public final class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_PERMISSIONS && hasLocationPermission()) {
-            startTracking();
+            String action = pendingAction != null ? pendingAction : TrackingService.ACTION_START;
+            pendingAction = null;
+            startTracking(action);
         } else {
+            pendingAction = null;
             statusView.setText(R.string.status_permission);
         }
     }
@@ -106,6 +147,7 @@ public final class MainActivity extends Activity {
         WorkoutSession session = SessionHolder.session();
         boolean running = SessionHolder.isRunning();
         toggleButton.setText(running ? R.string.stop : R.string.start);
+        continueButton.setVisibility(!running && session != null ? View.VISIBLE : View.GONE);
         if (session != null) {
             render(session, running);
         }
@@ -116,7 +158,7 @@ public final class MainActivity extends Activity {
 
     private String statusText(WorkoutSession session, boolean running) {
         if (!running) {
-            return getString(R.string.status_finished);
+            return getString(R.string.status_paused);
         }
         if (session.hasFix()) {
             return getString(R.string.status_tracking);
@@ -140,4 +182,3 @@ public final class MainActivity extends Activity {
         statusView.setText(statusText(session, running));
     }
 }
-

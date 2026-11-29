@@ -31,6 +31,13 @@ A super simple, lightweight Android app that tracks a **walk or run** using only
 
 **Emulator:** it has no GPS. Use *Extended controls → Location* and play a GPX/KML route to produce movement.
 
+## Keep it alive in the background
+Some phones kill background apps aggressively. The app saves progress on every GPS fix and resumes itself, but you should also:
+
+- In the app's battery settings, choose **Unrestricted** (or "No restrictions"), and accept the battery-optimization prompt when pressing START.
+- On Xiaomi, Huawei, Oppo and similar phones, also enable **Autostart** and lock the app in the recent apps list.
+- Don't swipe away the notification. It's the app's protection against being killed.
+
 ## Project layout
 | Path | Purpose |
 |---|---|
