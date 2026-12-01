@@ -1,6 +1,7 @@
 package com.runorwalk.calc;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.runorwalk.calc.ExerciseHistory.SavedExercise;
@@ -11,14 +12,24 @@ import java.util.List;
 
 public class ExerciseHistoryTest {
     @Test
-    public void keepsAtMostFiveNewestExercises() {
+    public void keepsAllExercisesWithoutFiveLimitAndWarnsAboveTen() {
         List<SavedExercise> list = List.of();
-        for (int i = 1; i <= 7; i++) {
+        for (int i = 1; i <= 10; i++) {
             list = ExerciseHistory.upsert(list, i * 100L, i * 1000L, "state-" + i);
         }
-        assertEquals(5, list.size());
-        assertEquals(700L, list.get(0).id());
-        assertEquals(300L, list.get(4).id());
+        assertEquals(10, list.size());
+        assertFalse(ExerciseHistory.shouldWarnTooMany(list));
+
+        list = ExerciseHistory.upsert(list, 1100L, 11000L, "state-11");
+        assertEquals(11, list.size());
+        assertEquals(1100L, list.get(0).id());
+        assertEquals(100L, list.get(10).id());
+        assertTrue(ExerciseHistory.shouldWarnTooMany(list));
+
+        List<SavedExercise> trimmed = ExerciseHistory.trimToNewestTen(list);
+        assertEquals(10, trimmed.size());
+        assertEquals(1100L, trimmed.get(0).id());
+        assertEquals(200L, trimmed.get(9).id());
     }
 
     @Test
@@ -44,6 +55,21 @@ public class ExerciseHistoryTest {
         assertEquals(20000L, restored.get(0).updatedAtMs());
         WorkoutSession parsed = WorkoutSession.deserialize(restored.get(0).serializedState(), ZoneTwo.DEFAULT);
         assertEquals(12345L, parsed.createdMs());
+    }
+
+    @Test
+    public void deletesExerciseById() {
+        List<SavedExercise> list = List.of();
+        list = ExerciseHistory.upsert(list, 1L, 1000L, "s1");
+        list = ExerciseHistory.upsert(list, 2L, 2000L, "s2");
+        list = ExerciseHistory.upsert(list, 3L, 3000L, "s3");
+
+        List<SavedExercise> after = ExerciseHistory.delete(list, 2L);
+        assertEquals(2, after.size());
+        assertEquals(3L, after.get(0).id());
+        assertEquals(1L, after.get(1).id());
+
+        assertEquals(2, ExerciseHistory.delete(after, 999L).size());
     }
 
     @Test

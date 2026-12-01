@@ -146,6 +146,25 @@ public class WorkoutSessionTest {
     }
 
     @Test
+    public void continuingKilledRunningSessionPreservesDistanceAndExcludesDowntime() {
+        // Simulate an active workout saved at t=31s with 50m, then killed by OS and continued at t=120s
+        WorkoutSession running = new WorkoutSession(ZoneTwo.DEFAULT, 1_000);
+        running.onPoint(point(1, 0, 5));
+        running.onPoint(point(16, 25, 5));
+        running.onPoint(point(31, 50, 5));
+        String savedWhileRunning = running.serialize();
+        long lastUpdatedMs = 31_000;
+
+        WorkoutSession loaded = WorkoutSession.deserialize(savedWhileRunning, ZoneTwo.DEFAULT);
+        loaded.pause(lastUpdatedMs);
+        loaded.resume(120_000);
+
+        assertEquals(30_000, loaded.elapsedMs(120_000));
+        assertEquals(40_000, loaded.elapsedMs(130_000));
+        assertEquals(50.0, loaded.distanceMeters(), 0.5);
+    }
+
+    @Test
     public void unknownPaceBeforeMovement() {
         WorkoutSession s = new WorkoutSession(ZoneTwo.DEFAULT, 0);
         assertTrue(Double.isNaN(s.currentPaceSecPerKm()));

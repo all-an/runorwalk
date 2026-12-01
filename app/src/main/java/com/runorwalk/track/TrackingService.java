@@ -64,7 +64,6 @@ public final class TrackingService extends Service {
         }
         SessionHolder.start(session);
         SessionStore.save(this, session);
-        SessionStore.saveToHistory(this, session);
         acquireWakeLock();
         locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
         try {
@@ -113,7 +112,6 @@ public final class TrackingService extends Service {
                 && session.onPoint(new TrackPoint(System.currentTimeMillis(),
                         location.getLatitude(), location.getLongitude(), location.getAccuracy()))) {
             SessionStore.save(this, session);
-            SessionStore.saveToHistory(this, session);
         }
     }
 
@@ -125,9 +123,10 @@ public final class TrackingService extends Service {
         WorkoutSession session = SessionHolder.session();
         if (session != null) {
             session.pause(System.currentTimeMillis());
-            SessionStore.saveToHistory(this, session);
+            SessionStore.savePaused(this, session);
+        } else {
+            SessionStore.clear(this);
         }
-        SessionStore.clear(this);
         SessionHolder.stop();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();

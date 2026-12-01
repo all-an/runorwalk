@@ -2,6 +2,7 @@ package com.runorwalk.ui;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -16,6 +17,7 @@ import android.widget.Button;
 import android.widget.TextView;
 
 import com.runorwalk.R;
+import com.runorwalk.calc.ExerciseHistory;
 import com.runorwalk.calc.PaceFormat;
 import com.runorwalk.calc.WorkoutSession;
 import com.runorwalk.track.SessionHolder;
@@ -62,16 +64,23 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        SessionHolder.setListener(() -> handler.post(this::refresh));
         // The process may have been killed mid-workout: resume from the saved active state.
         if (!SessionHolder.isRunning() && SessionStore.exists(this) && hasLocationPermission()) {
             startForegroundService(serviceIntent(TrackingService.ACTION_RESUME));
-            handler.postDelayed(this::refresh, 300);
+        } else if (SessionHolder.session() == null) {
+            // Restore a paused workout awaiting CONTINUE or FINISH across app restarts.
+            WorkoutSession paused = SessionStore.loadPaused(this, ZoneSettings.load(this));
+            if (paused != null) {
+                SessionHolder.setPaused(paused);
+            }
         }
         refresh();
     }
 
     @Override
     protected void onPause() {
+        SessionHolder.setListener(null);
         handler.removeCallbacks(refresh);
         super.onPause();
     }
@@ -80,9 +89,45 @@ public final class MainActivity extends Activity {
         if (SessionHolder.isRunning()) {
             startService(serviceIntent(TrackingService.ACTION_STOP));
             handler.postDelayed(this::refresh, 100);
+        } else if (SessionHolder.session() != null) {
+            finishWorkout();
         } else {
             launchWithPermission(TrackingService.ACTION_START);
         }
+    }
+
+    private void finishWorkout() {
+        WorkoutSession session = SessionHolder.session();
+        if (session == null) {
+            return;
+        }
+        if (!session.isPaused()) {
+            session.pause(System.currentTimeMillis());
+        }
+        SessionStore.saveToHistory(this, session);
+        SessionStore.clearPaused(this);
+        SessionStore.clear(this);
+        SessionHolder.clear();
+        resetDisplay();
+        statusView.setText(R.string.status_saved);
+        var history = SessionStore.loadHistory(this);
+        if (ExerciseHistory.shouldWarnTooMany(history)) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.memory_too_many_title)
+                    .setMessage(getString(R.string.memory_too_many_message, history.size()))
+                    .setPositiveButton(R.string.memory_open,
+                            (d, w) -> startActivity(new Intent(this, MemoryActivity.class)))
+                    .setNegativeButton(R.string.ok, null)
+                    .show();
+        }
+    }
+
+    private void resetDisplay() {
+        distanceView.setText("0.00");
+        timeView.setText("00:00");
+        paceView.setText(PaceFormat.NO_PACE);
+        avgPaceView.setText(PaceFormat.NO_PACE);
+        zoneView.setText(getString(R.string.zone_two_value, "00:00", "0.00", 0));
     }
 
     private void onContinue() {
@@ -146,10 +191,21 @@ public final class MainActivity extends Activity {
         handler.removeCallbacks(refresh);
         WorkoutSession session = SessionHolder.session();
         boolean running = SessionHolder.isRunning();
-        toggleButton.setText(running ? R.string.stop : R.string.start);
-        continueButton.setVisibility(!running && session != null ? View.VISIBLE : View.GONE);
+        if (running) {
+            toggleButton.setText(R.string.stop);
+            continueButton.setVisibility(View.GONE);
+        } else if (session != null) {
+            toggleButton.setText(R.string.finish);
+            continueButton.setVisibility(View.VISIBLE);
+        } else {
+            toggleButton.setText(R.string.start);
+            continueButton.setVisibility(View.GONE);
+        }
         if (session != null) {
             render(session, running);
+        } else {
+            resetDisplay();
+            statusView.setText(R.string.status_idle);
         }
         if (running) {
             handler.postDelayed(refresh, REFRESH_MS);

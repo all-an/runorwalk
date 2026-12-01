@@ -2,19 +2,24 @@ package com.runorwalk.ui;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.runorwalk.R;
+import com.runorwalk.calc.ExerciseHistory;
 import com.runorwalk.calc.ExerciseHistory.SavedExercise;
 import com.runorwalk.calc.PaceFormat;
 import com.runorwalk.calc.WorkoutSession;
 import com.runorwalk.calc.ZoneTwo;
+import com.runorwalk.track.SessionHolder;
 import com.runorwalk.track.SessionStore;
 import com.runorwalk.track.TrackingService;
 
@@ -29,6 +34,7 @@ public final class MemoryActivity extends Activity {
 
     private LinearLayout container;
     private String pendingSerialized;
+    private boolean warnedThisVisit = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,6 +73,18 @@ public final class MemoryActivity extends Activity {
             }
             addExerciseCard(item, session, fmt);
         }
+        if (!warnedThisVisit && ExerciseHistory.shouldWarnTooMany(items)) {
+            warnedThisVisit = true;
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.memory_too_many_title)
+                    .setMessage(getString(R.string.memory_too_many_message, items.size()))
+                    .setPositiveButton(R.string.ok, null)
+                    .setNeutralButton(R.string.memory_trim_ten, (d, w) -> {
+                        SessionStore.trimHistoryToTen(this);
+                        renderHistory();
+                    })
+                    .show();
+        }
     }
 
     private void addExerciseCard(SavedExercise item, WorkoutSession session, SimpleDateFormat fmt) {
@@ -104,12 +122,59 @@ public final class MemoryActivity extends Activity {
         z2.setTextSize(14f);
         card.addView(z2);
 
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = 16;
+        actions.setLayoutParams(actionsLp);
+
         Button btn = new Button(this);
         btn.setText(R.string.memory_continue);
-        btn.setOnClickListener(v -> continueExercise(item.serializedState()));
-        card.addView(btn);
+        btn.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btn.setOnClickListener(v -> {
+            // If the session was saved while running (e.g. OS killed it), bank time up to updatedAtMs
+            // so the dead time while the app was closed is not counted when continuing.
+            if (!session.isPaused()) {
+                session.pause(item.updatedAtMs());
+            }
+            continueExercise(session.serialize());
+        });
+
+        ImageButton deleteBtn = new ImageButton(this);
+        deleteBtn.setImageResource(R.drawable.ic_delete);
+        deleteBtn.setBackgroundColor(0x00000000);
+        deleteBtn.setContentDescription(getString(R.string.delete_content_desc));
+        deleteBtn.setPadding(24, 16, 24, 16);
+        deleteBtn.setOnClickListener(v -> confirmDelete(item, session, refMs));
+
+        actions.addView(btn);
+        actions.addView(deleteBtn);
+        card.addView(actions);
 
         container.addView(card);
+    }
+
+    private void confirmDelete(SavedExercise item, WorkoutSession session, long refMs) {
+        String msg = getString(
+                R.string.delete_exercise_message,
+                PaceFormat.formatKm(session.distanceMeters()),
+                PaceFormat.formatDuration(session.elapsedMs(refMs))
+        );
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.delete_exercise_title)
+                .setMessage(msg)
+                .setPositiveButton(R.string.delete_confirm, (d, which) -> {
+                    SessionStore.deleteFromHistory(this, item.id());
+                    WorkoutSession current = SessionHolder.session();
+                    if (current != null && !SessionHolder.isRunning() && current.createdMs() == item.id()) {
+                        SessionHolder.clear();
+                    }
+                    renderHistory();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     private void continueExercise(String serializedState) {

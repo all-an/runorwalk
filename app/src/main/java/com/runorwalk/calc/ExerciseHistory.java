@@ -5,11 +5,11 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Pure-Java ring buffer of the last 5 executed workouts so a user can continue any recent
- * exercise even if the OS killed the app for low memory.
+ * Pure-Java list of finished workouts stored in Memory, sorted newest-first.
+ * Unlimited size, with a warning threshold above 10 exercises for fast app performance.
  */
 public final class ExerciseHistory {
-    public static final int MAX_EXERCISES = 5;
+    public static final int PERFORMANCE_WARNING_THRESHOLD = 10;
 
     public record SavedExercise(long id, long updatedAtMs, String serializedState) {
     }
@@ -17,7 +17,7 @@ public final class ExerciseHistory {
     private ExerciseHistory() {
     }
 
-    /** Inserts or updates the exercise with {@code id}, sorts newest-first, and keeps at most 5. */
+    /** Inserts or updates the exercise with {@code id}, sorted newest-first. */
     public static List<SavedExercise> upsert(
             List<SavedExercise> current,
             long id,
@@ -32,10 +32,33 @@ public final class ExerciseHistory {
             }
         }
         next.sort(Comparator.comparingLong(SavedExercise::updatedAtMs).reversed());
-        if (next.size() > MAX_EXERCISES) {
-            return List.copyOf(next.subList(0, MAX_EXERCISES));
+        return List.copyOf(next);
+    }
+
+    /** Returns a copy of {@code current} without the exercise matching {@code id}. */
+    public static List<SavedExercise> delete(List<SavedExercise> current, long id) {
+        List<SavedExercise> next = new ArrayList<>();
+        for (SavedExercise item : current) {
+            if (item.id() != id) {
+                next.add(item);
+            }
         }
         return List.copyOf(next);
+    }
+
+    /** True when the list has more than {@link #PERFORMANCE_WARNING_THRESHOLD} (10) exercises. */
+    public static boolean shouldWarnTooMany(List<SavedExercise> items) {
+        return items != null && items.size() > PERFORMANCE_WARNING_THRESHOLD;
+    }
+
+    /** Keeps only the newest {@link #PERFORMANCE_WARNING_THRESHOLD} (10) exercises. */
+    public static List<SavedExercise> trimToNewestTen(List<SavedExercise> items) {
+        if (items == null || items.size() <= PERFORMANCE_WARNING_THRESHOLD) {
+            return items == null ? List.of() : List.copyOf(items);
+        }
+        List<SavedExercise> sorted = new ArrayList<>(items);
+        sorted.sort(Comparator.comparingLong(SavedExercise::updatedAtMs).reversed());
+        return List.copyOf(sorted.subList(0, PERFORMANCE_WARNING_THRESHOLD));
     }
 
     public static String serializeList(List<SavedExercise> items) {
@@ -68,6 +91,6 @@ public final class ExerciseHistory {
             }
         }
         list.sort(Comparator.comparingLong(SavedExercise::updatedAtMs).reversed());
-        return list.size() > MAX_EXERCISES ? List.copyOf(list.subList(0, MAX_EXERCISES)) : List.copyOf(list);
+        return List.copyOf(list);
     }
 }
