@@ -123,6 +123,14 @@
         android:layout_weight="1" />
 
     <Button
+        android:id="@+id/testVoiceButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:text="@string/test_voice"
+        android:visibility="gone" />
+
+    <Button
         android:id="@+id/continueButton"
         android:layout_width="match_parent"
         android:layout_height="72dp"

@@ -25,4 +25,25 @@ public record ZoneTwo(int fastestSecPerKm, int slowestSecPerKm) {
     public boolean contains(double secPerKm) {
         return !Double.isNaN(secPerKm) && secPerKm >= fastestSecPerKm && secPerKm <= slowestSecPerKm;
     }
+
+    public enum PaceBand {
+        UNKNOWN,
+        TOO_FAST,
+        IN_ZONE_2,
+        TOO_SLOW
+    }
+
+    /** Classifies a pace in seconds/km relative to this Zone 2 range. */
+    public PaceBand classify(double secPerKm) {
+        if (Double.isNaN(secPerKm) || Double.isInfinite(secPerKm) || secPerKm <= 0) {
+            return PaceBand.UNKNOWN;
+        }
+        if (secPerKm < fastestSecPerKm) {
+            return PaceBand.TOO_FAST;
+        }
+        if (secPerKm > slowestSecPerKm) {
+            return PaceBand.TOO_SLOW;
+        }
+        return PaceBand.IN_ZONE_2;
+    }
 }

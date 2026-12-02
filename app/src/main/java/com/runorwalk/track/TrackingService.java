@@ -16,6 +16,7 @@ import android.os.PowerManager;
 import com.runorwalk.R;
 import com.runorwalk.calc.TrackPoint;
 import com.runorwalk.calc.WorkoutSession;
+import com.runorwalk.calc.ZoneCueTracker;
 import com.runorwalk.calc.ZoneTwo;
 import com.runorwalk.ui.MainActivity;
 import com.runorwalk.ui.ZoneSettings;
@@ -29,12 +30,15 @@ public final class TrackingService extends Service {
     public static final String ACTION_RESUME = "com.runorwalk.RESUME";
     public static final String ACTION_CONTINUE = "com.runorwalk.CONTINUE";
     public static final String ACTION_STOP = "com.runorwalk.STOP";
+    public static final String ACTION_TEST_VOICE = "com.runorwalk.TEST_VOICE";
     public static final String EXTRA_SESSION_STATE = "session_state";
     private static final String CHANNEL_ID = "tracking";
     private static final int NOTIFICATION_ID = 1;
 
     private LocationManager locationManager;
     private PowerManager.WakeLock wakeLock;
+    private VoiceCoach voiceCoach;
+    private ZoneCueTracker cueTracker;
     private final LocationListener listener = this::onLocation;
 
     @Override
@@ -43,6 +47,16 @@ public final class TrackingService extends Service {
         if (ACTION_STOP.equals(action)) {
             stopTracking();
             return START_NOT_STICKY;
+        }
+        if (ACTION_TEST_VOICE.equals(action)) {
+            if (voiceCoach != null) {
+                voiceCoach.speakTestSequence(
+                        ZoneCueTracker.CUE_IN_ZONE_2,
+                        ZoneCueTracker.CUE_TOO_FAST,
+                        ZoneCueTracker.CUE_TOO_SLOW
+                );
+            }
+            return SessionHolder.isRunning() ? START_STICKY : START_NOT_STICKY;
         }
         if (!startTracking(action, intent)) {
             stopSelf();
@@ -64,6 +78,7 @@ public final class TrackingService extends Service {
         }
         SessionHolder.start(session);
         SessionStore.save(this, session);
+        initVoice(session.zone());
         acquireWakeLock();
         locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
         try {
@@ -106,12 +121,35 @@ public final class TrackingService extends Service {
         return active;
     }
 
+    private void initVoice(ZoneTwo zone) {
+        shutdownVoice();
+        if (ZoneSettings.isVoiceEnabled(this)) {
+            cueTracker = new ZoneCueTracker(zone);
+            voiceCoach = new VoiceCoach(this);
+        }
+    }
+
+    private void shutdownVoice() {
+        cueTracker = null;
+        if (voiceCoach != null) {
+            voiceCoach.shutdown();
+            voiceCoach = null;
+        }
+    }
+
     private void onLocation(Location location) {
         WorkoutSession session = SessionHolder.session();
+        long now = System.currentTimeMillis();
         if (session != null && SessionHolder.isRunning()
-                && session.onPoint(new TrackPoint(System.currentTimeMillis(),
+                && session.onPoint(new TrackPoint(now,
                         location.getLatitude(), location.getLongitude(), location.getAccuracy()))) {
             SessionStore.save(this, session);
+            if (cueTracker != null && voiceCoach != null && ZoneSettings.isVoiceEnabled(this)) {
+                String cue = cueTracker.onPace(session.currentPaceSecPerKm(), now);
+                if (cue != null) {
+                    voiceCoach.speak(cue);
+                }
+            }
         }
     }
 
@@ -119,6 +157,7 @@ public final class TrackingService extends Service {
         if (locationManager != null) {
             locationManager.removeUpdates(listener);
         }
+        shutdownVoice();
         releaseWakeLock();
         WorkoutSession session = SessionHolder.session();
         if (session != null) {
@@ -166,6 +205,7 @@ public final class TrackingService extends Service {
         if (locationManager != null) {
             locationManager.removeUpdates(listener);
         }
+        shutdownVoice();
         releaseWakeLock();
         super.onDestroy();
     }

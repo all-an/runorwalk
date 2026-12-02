@@ -8,6 +8,9 @@
     <string name="menu">Menu</string>
     <string name="settings">Z2 pace</string>
     <string name="memory">Memory</string>
+    <string name="voice_cues_on">Voice cues: ON</string>
+    <string name="voice_cues_off">Voice cues: OFF</string>
+    <string name="test_voice">Test Z2 Audio (3 cues)</string>
     <string name="back">Back</string>
     <string name="menu_title">Menu</string>
     <string name="memory_title">Memory</string>

@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private TextView avgPaceView;
     private TextView zoneView;
     private TextView statusView;
+    private Button testVoiceButton;
     private Button continueButton;
     private Button toggleButton;
     private String pendingAction;
@@ -52,9 +53,11 @@ public final class MainActivity extends Activity {
         avgPaceView = findViewById(R.id.avgPace);
         zoneView = findViewById(R.id.zoneTwo);
         statusView = findViewById(R.id.status);
+        testVoiceButton = findViewById(R.id.testVoiceButton);
         continueButton = findViewById(R.id.continueButton);
         toggleButton = findViewById(R.id.toggleButton);
 
+        testVoiceButton.setOnClickListener(v -> startService(serviceIntent(TrackingService.ACTION_TEST_VOICE)));
         continueButton.setOnClickListener(v -> onContinue());
         toggleButton.setOnClickListener(v -> onToggle());
         findViewById(R.id.menuButton)
@@ -194,12 +197,15 @@ public final class MainActivity extends Activity {
         if (running) {
             toggleButton.setText(R.string.stop);
             continueButton.setVisibility(View.GONE);
+            testVoiceButton.setVisibility(View.VISIBLE);
         } else if (session != null) {
             toggleButton.setText(R.string.finish);
             continueButton.setVisibility(View.VISIBLE);
+            testVoiceButton.setVisibility(View.GONE);
         } else {
             toggleButton.setText(R.string.start);
             continueButton.setVisibility(View.GONE);
+            testVoiceButton.setVisibility(View.GONE);
         }
         if (session != null) {
             render(session, running);
